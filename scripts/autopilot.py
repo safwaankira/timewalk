@@ -47,6 +47,10 @@ def job(jid):
 def stop_instance():
     if os.environ.get("AUTOSTOP", "1") != "1":
         return
+    delay = int(os.environ.get("AUTOSTOP_DELAY", "0"))
+    if delay:
+        log(f"instance stops in {delay // 60} min (time to look around)")
+        time.sleep(delay)
     cid = os.environ.get("CONTAINER_ID")
     key = os.environ.get("CONTAINER_API_KEY")
     if cid and key:
@@ -80,8 +84,12 @@ def main():
             times = {k: round((v["finished"] - v["started"]) / 60, 1) for k, v in j["stages"].items()
                      if v.get("started") and v.get("finished")}
             log(f"DONE {jid} stage minutes {json.dumps(times)}")
-            r = subprocess.run(["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "export_world.sh"), run, os.environ.get("SLUG", jid)])
-            log(f"export rc={r.returncode}")
+            if os.environ.get("EXPORT", "1") == "1":
+                r = subprocess.run(["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "export_world.sh"),
+                                    run, os.environ.get("SLUG", jid)])
+                log(f"export rc={r.returncode}")
+            else:
+                log("world ready in the app: open ComfyUI, go to /splatkit/world/, pick it from Worlds")
             break
         elif j.get("error") or st in ("error", "failed", "cancelled"):
             log(f"FAILED {st} {j.get('error')}")

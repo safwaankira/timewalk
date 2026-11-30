@@ -46,7 +46,7 @@
 import * as THREE from "three";
 import { SparkRenderer, SplatMesh, SparkControls } from "@sparkjsdev/spark";
 
-const WORLDS = [
+let WORLDS = [
   { slug: "old-court-house-1865", name: "Old Court House Street, 1865",
     credit: 'Samuel Bourne, "Calcutta. Old Court House Street", 1863–70. Cleveland Museum of Art, CC0.' },
   { slug: "upper-chitpore-road-1890s", name: "Upper Chitpore Road, 1890s",
@@ -99,6 +99,10 @@ async function show(w) {
   catch (e) { $("status").textContent = "Couldn't load this world: " + e; }
 }
 
+try {
+  const list = await (await fetch("worlds.json", { cache: "no-store" })).json();
+  if (Array.isArray(list) && list.length) WORLDS = list;
+} catch {}
 for (const w of WORLDS) {
   const b = document.createElement("button");
   b.textContent = w.name; b.dataset.slug = w.slug; b.onclick = () => show(w);
