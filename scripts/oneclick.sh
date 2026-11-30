@@ -9,6 +9,7 @@
 cd /workspace
 log(){ echo "$(date +%H:%M:%S) $*" | tee -a /workspace/autopilot.log; }
 log "Timewalk one-click starting"
+touch /tmp/tw_start   # photos dropped in after this moment count
 [ -d timewalk ] && git -C timewalk pull -q || git clone -q https://github.com/safwaankira/timewalk
 bash timewalk/scripts/setup.sh > setup.log 2>&1
 log "setup done"
@@ -21,9 +22,16 @@ case "$HF_TOKEN" in hf_*) ;; *) HF_TOKEN="" ;; esac
 if [ -n "$PHOTO_URL" ]; then
   curl -sL -A 'Mozilla/5.0' -o photos/input "$PHOTO_URL"
 else
-  log "no PHOTO_URL: drop photo.jpg into /workspace (Jupyter file browser) - waiting"
-  until [ -s /workspace/photo.jpg ] || [ -s /workspace/photo.png ]; do sleep 15; done
-  cp /workspace/photo.* photos/input
+  log "waiting for your photo: drag a .jpg/.png into Jupyter (any folder view: / or /workspace)"
+  while :; do
+    P=$(find / /workspace -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -newer /tmp/tw_start 2>/dev/null | head -1)
+    [ -n "$P" ] && sleep 5 && break    # give the upload a moment to finish
+    sleep 10
+  done
+  log "got photo: $P"
+  cp "$P" photos/input
+  # no TITLE given? use the file name: park-street_1950.jpg -> Park Street 1950
+  [ "$TITLE" = "My Timewalk world" ] || [ -z "$TITLE" ] && TITLE=$(basename "${P%.*}" | tr '_-' '  ' | sed 's/\b\(.\)/\u\1/g')
 fi
 # normalise to JPEG and trim plain borders / mounts (they become a floating frame in the world)
 /venv/main/bin/python - <<'PY'
