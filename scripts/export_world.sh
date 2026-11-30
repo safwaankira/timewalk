@@ -3,6 +3,9 @@
 #   bash scripts/export_world.sh <run dir> <slug>
 # Needs: `hf auth login` done once on this machine (write token), node/npx.
 set -e
+git -C /workspace/timewalk pull -q || true
+V=/workspace/ComfyUI/custom_nodes/ComfyUI-SplatKit-World/static/vendor
+[ -d /workspace/timewalk/space/vendor ] || cp -r "$V" /workspace/timewalk/space/vendor
 RUN="$1"; SLUG="$2"; SPACE="${SPACE:-SAFWAAN/timewalk}"
 OUT=/workspace/export/$SLUG; mkdir -p "$OUT"
 # 709 MB .ply -> compressed .ply (PlayCanvas format, ~4x smaller; Spark loads it)
