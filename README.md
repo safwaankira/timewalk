@@ -57,8 +57,8 @@ The parts of the street the photographer never captured, such as the view behind
 Turn your own old photo into a walkable world in **2 steps**. You need a Vast.ai account with about $3 of credit.
 
 1. **Open a template and click Rent on the cheapest offer** (the list only shows GPUs big enough for this):
-   - **Full quality, about 1 hour (~$1.50):** https://cloud.vast.ai/?ref_id=696444&template_id=b7bce693f453d1c8c53406407267fd34
-   - **Quick, about 30 minutes (~$0.80):** https://cloud.vast.ai/?ref_id=696444&template_id=31a11b01d28b0e7de05d948075ee4e7d. Fewer camera passes, so it gets smearier when you walk far from where the photo was taken.
+   - **Full quality, about 1 hour plus ~10 min setup (~$1.50):** https://cloud.vast.ai/?ref_id=696444&template_id=b7bce693f453d1c8c53406407267fd34
+   - **Quick, about 40 minutes plus setup (~$1):** https://cloud.vast.ai/?ref_id=696444&template_id=31a11b01d28b0e7de05d948075ee4e7d. Keeps 2 of the 5 camera passes and trains a shorter run, so it gets smearier when you walk far from where the photo was taken. *Tested on 30 Nov through the drop-in, the 2-of-5 camera choice and 71% of the fly-throughs (21 min in); the finish time is an estimate from that run.*
 2. **Drag your photo into Jupyter:** on the Instances page click **Open**, then **Jupyter**, and drop the photo onto the file list. You can do this straight away, even while it's still setting up.
 
 That's it. The world builds on its own (`/workspace/autopilot.log` shows progress). When it's ready, open the instance's **ComfyUI** link, go to `/splatkit/world/` and walk around. The GPU stops itself 30 minutes later.
