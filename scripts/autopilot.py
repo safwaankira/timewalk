@@ -105,6 +105,7 @@ def main():
             break
         elif j.get("error") or st in ("error", "failed", "cancelled"):
             log(f"FAILED {st} {j.get('error')}")
+            os.environ["AUTOSTOP_DELAY"] = "0"   # nothing to look at: stop now, don't idle
             break
         time.sleep(30)
     stop_instance()
