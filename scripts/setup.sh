@@ -35,4 +35,9 @@ ldd "$B"/*/spirula 2>/dev/null | grep 'not found' || echo "spirula libs OK"
 echo "== models"; du -sh models/*/ | sort -h | tail -6
 echo "== vulkan"; vulkaninfo --summary 2>&1 | grep -iE "deviceName|apiVersion|error" | head -5
 echo "== spirula"; find "$B" -name spirula -type f
+# live-link export tools (Hugging Face CLI + node for splat-transform)
+/venv/main/bin/pip install -q -U "huggingface_hub[cli]" >/dev/null 2>&1 || pip install -q -U "huggingface_hub[cli]"
+ln -sf /venv/main/bin/hf /usr/local/bin/hf 2>/dev/null || true
+which node >/dev/null || (curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null && apt-get install -y -qq nodejs >/dev/null)
+echo "node $(node -v 2>/dev/null)  hf $(which hf)"
 echo SETUP_DONE
