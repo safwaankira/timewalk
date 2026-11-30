@@ -16,6 +16,8 @@ supervisorctl restart comfyui >/dev/null
 until curl -sf http://127.0.0.1:18188/splatkit/world/ >/dev/null; do sleep 10; done
 log "app up"
 mkdir -p photos
+case "$PHOTO_URL" in http*) ;; *) PHOTO_URL="" ;; esac   # template placeholder = no link
+case "$HF_TOKEN" in hf_*) ;; *) HF_TOKEN="" ;; esac
 if [ -n "$PHOTO_URL" ]; then
   curl -sL -A 'Mozilla/5.0' -o photos/input "$PHOTO_URL"
 else

@@ -54,18 +54,24 @@ The parts of the street the photographer never captured, such as the view behind
 
 ## Make your own world
 
-The live site only shows the worlds built so far. Each new photo needs about an hour on a big GPU, so you build your own:
+Turn your own old photo into a walkable world. You need a Vast.ai account with about $3 of credit.
 
-1. Rent a Vast.ai GPU with 96 GB VRAM (an RTX PRO 6000 was about $1.60/hr) on the `vastai/comfy` template, with `-e NVIDIA_DRIVER_CAPABILITIES=all` in the docker options.
-2. In its Jupyter terminal:
-   ```bash
-   cd /workspace && git clone https://github.com/safwaankira/timewalk
-   bash timewalk/scripts/setup.sh > setup.log 2>&1 && supervisorctl restart comfyui
-   python3 timewalk/scripts/autopilot.py my_photo.jpg "My street, 1900" "one sentence describing the place" full
-   ```
-3. Wait about an hour (`tail -f autopilot.log`). The camera paths are approved for you, and the instance stops itself when the world is done. Open the ComfyUI link, go to `/splatkit/world/` and walk around.
+1. **Open the Timewalk template:** https://cloud.vast.ai/?ref_id=696444&template_id=56b633b22ae3507ba2e8a8f80b258183
+2. **Click the pencil (edit) on the template, then set:**
+   - `PHOTO_URL`: a link to your photo (right-click the image, "Copy image address"), and
+   - `TITLE`: the place, e.g. `"Park Street, 1950"` (keep the quotes).
+   - Optional, `HF_TOKEN`: a Hugging Face *write* token, to get your own live site.
+3. **Rent the cheapest offer on the list** (it only shows GPUs that are big enough; about $1.40–2/hr) and wait about an hour.
 
-Want it on the live site? Set `SLUG=my-street` and run `hf auth login` first: `export_world.sh` then uploads it to your own Hugging Face Space. Tips: crop off any white border or mount first, and use a photo with a clear street or room in it.
+That's it. Everything else runs by itself: setup, the build, a trim of plain photo borders, and stopping the GPU when it's done.
+
+- **With `HF_TOKEN`:** your world appears at `https://<your-hf-name>-timewalk.static.hf.space`, and the instance stops right after.
+- **Without it:** open the instance's ComfyUI link, go to `/splatkit/world/` and walk around. The instance stops itself 30 minutes after the world is ready.
+- **No link to your photo?** Leave `PHOTO_URL` as it is, open Jupyter on the instance and drop your photo into `/workspace` as `photo.jpg`. The build starts as soon as it sees it.
+- **Progress:** `/workspace/autopilot.log` in Jupyter.
+- **Best photos:** a street, square or room seen from eye level, at least 1500 px wide.
+
+The template just runs [`scripts/oneclick.sh`](scripts/oneclick.sh) when the instance starts.
 
 ## Running unattended
 
