@@ -54,24 +54,21 @@ The parts of the street the photographer never captured, such as the view behind
 
 ## Make your own world
 
-Turn your own old photo into a walkable world. You need a Vast.ai account with about $3 of credit.
+Turn your own old photo into a walkable world in **2 steps**. You need a Vast.ai account with about $3 of credit.
 
-1. **Open the Timewalk template:** https://cloud.vast.ai/?ref_id=696444&template_id=b7bce693f453d1c8c53406407267fd34
-2. **Click the pencil (edit) on the template, then set:**
-   - `PHOTO_URL`: a link to your photo (right-click the image, "Copy image address"), and
-   - `TITLE`: the place, e.g. `"Park Street, 1950"` (keep the quotes).
-   - Optional, `HF_TOKEN`: a Hugging Face *write* token, to get your own live site.
-3. **Rent the cheapest offer on the list** (it only shows GPUs that are big enough; about $1.40–2/hr) and wait about an hour.
+1. **Open a template and click Rent on the cheapest offer** (the list only shows GPUs big enough for this):
+   - **Full quality, about 1 hour (~$1.50):** https://cloud.vast.ai/?ref_id=696444&template_id=b7bce693f453d1c8c53406407267fd34
+   - **Quick, about 30 minutes (~$0.80):** https://cloud.vast.ai/?ref_id=696444&template_id=31a11b01d28b0e7de05d948075ee4e7d. Fewer camera passes, so it gets smearier when you walk far from where the photo was taken.
+2. **Drag your photo into Jupyter:** on the Instances page click **Open**, then **Jupyter**, and drop the photo onto the file list. You can do this straight away, even while it's still setting up.
 
-That's it. Everything else runs by itself: setup, the build, a trim of plain photo borders, and stopping the GPU when it's done.
+That's it. The world builds on its own (`/workspace/autopilot.log` shows progress). When it's ready, open the instance's **ComfyUI** link, go to `/splatkit/world/` and walk around. The GPU stops itself 30 minutes later.
 
-- **With `HF_TOKEN`:** your world appears at `https://<your-hf-name>-timewalk.static.hf.space`, and the instance stops right after.
-- **Without it:** open the instance's ComfyUI link, go to `/splatkit/world/` and walk around. The instance stops itself 30 minutes after the world is ready.
-- **No link to your photo?** Leave `PHOTO_URL` as it is, open Jupyter on the instance and drop your photo into `/workspace` as `photo.jpg`. The build starts as soon as it sees it.
-- **Progress:** `/workspace/autopilot.log` in Jupyter.
+- **Name your world** by naming the file: `park-street-1950.jpg` becomes "Park Street 1950".
+- **Your own live site (optional):** before renting, click the template's pencil and set `HF_TOKEN` to a Hugging Face *write* token. The world then goes up at `https://<your-hf-name>-timewalk.static.hf.space` and the GPU stops right after.
+- **Plain borders and mounts** around old prints are trimmed off automatically.
 - **Best photos:** a street, square or room seen from eye level, at least 1500 px wide.
 
-The template just runs [`scripts/oneclick.sh`](scripts/oneclick.sh) when the instance starts.
+The templates just run [`scripts/oneclick.sh`](scripts/oneclick.sh) when the instance starts.
 
 ## Running unattended
 
