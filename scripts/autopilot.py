@@ -80,7 +80,7 @@ def main():
             times = {k: round((v["finished"] - v["started"]) / 60, 1) for k, v in j["stages"].items()
                      if v.get("started") and v.get("finished")}
             log(f"DONE {jid} stage minutes {json.dumps(times)}")
-            r = subprocess.run(["bash", os.path.join(os.path.dirname(__file__), "export_world.sh"), run, jid])
+            r = subprocess.run(["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "export_world.sh"), run, os.environ.get("SLUG", jid)])
             log(f"export rc={r.returncode}")
             break
         elif j.get("error") or st in ("error", "failed", "cancelled"):

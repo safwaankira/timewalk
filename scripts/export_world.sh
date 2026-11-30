@@ -9,5 +9,7 @@ OUT=/workspace/export/$SLUG; mkdir -p "$OUT"
 npx -y @playcanvas/splat-transform "$RUN/world.ply" "$OUT/world.compressed.ply"
 cp "$RUN/world.json" "$OUT/world.json" 2>/dev/null || true
 ls -la "$OUT"
+# wait up to 45 min for someone to run `hf auth login` (the token is never typed by the agent)
+for i in $(seq 90); do hf auth whoami >/dev/null 2>&1 && break; echo "waiting for hf auth login..."; sleep 30; done
 hf upload "$SPACE" "$OUT" "worlds/$SLUG" --repo-type space --commit-message "world $SLUG"
 echo "EXPORTED https://huggingface.co/spaces/$SPACE/tree/main/worlds/$SLUG"
