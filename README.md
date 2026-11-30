@@ -56,7 +56,7 @@ The parts of the street the photographer never captured, such as the view behind
 
 Turn your own old photo into a walkable world. You need a Vast.ai account with about $3 of credit.
 
-1. **Open the Timewalk template:** https://cloud.vast.ai/?ref_id=696444&template_id=56b633b22ae3507ba2e8a8f80b258183
+1. **Open the Timewalk template:** https://cloud.vast.ai/?ref_id=696444&template_id=b7bce693f453d1c8c53406407267fd34
 2. **Click the pencil (edit) on the template, then set:**
    - `PHOTO_URL`: a link to your photo (right-click the image, "Copy image address"), and
    - `TITLE`: the place, e.g. `"Park Street, 1950"` (keep the quotes).
