@@ -2,9 +2,14 @@
 
 **Walk into an 1865 photograph of Calcutta.** One public-domain photo goes in. A 3D world comes out, and you can walk through it, including the street behind the photographer, which no camera ever recorded.
 
+🌐 **Walk it yourself, in the browser (no login, no install):** https://safwaan-timewalk.static.hf.space
+Two worlds: Old Court House Street (1865) and Upper Chitpore Road (1890s, hand-coloured). WASD to walk, drag to look. Each world is a ~180 MB download, so give it a moment.
+
 ![Turning around inside the 1865 photo](docs/turn_around.gif)
 
 ![The 1865 photo next to the generated view behind the camera](docs/hero.jpg)
+
+![Upper Chitpore Road, a hand-coloured 1890s photochrom, as a walkable world](docs/chitpore_world.jpg)
 
 ▶ **Demo (16.6 s, captions readable on mute):** [`media/timewalk_demo.mp4`](media/timewalk_demo.mp4)
 
@@ -25,6 +30,8 @@ Both runs used one rented **RTX PRO 6000 WS (96 GB)** on Vast.ai at **$2.034/hr*
 
 **Honest baseline:** the original photo shows about 70° of the street, from one spot. A 360° panorama model (for example Tencent HY-World Panorama, now on OpenRouter) gets you to 360°, but you're still standing on that one spot. Timewalk adds the step after that: a 3D world you can walk forward into and turn around in.
 
+**Rebuilt again on 30 Nov** on a second Vast machine (RTX PRO 6000, $1.631/hr), run unattended by `scripts/queue.sh`: Old Court House Street full world in 63.6 min (pano 2.5, geometry 0.8, fly-throughs + camera solve 52.1, training 8.2), then Upper Chitpore Road in about 45 min. Both were compressed (709 MB → 184 MB) and uploaded to the live viewer, then the instance stopped itself.
+
 **What the whole session cost:** $7.30 of credit across about 3.6 hours of rental. That includes setup, model downloads, one failed training run and idle time. The GPU work itself is the column above.
 
 ## How it works
@@ -44,6 +51,10 @@ The parts of the street the photographer never captured, such as the view behind
 3. `python3 scripts/run_world.py fetch`. This checks the Cleveland Museum of Art API says CC0, then downloads the photo.
 4. `python3 scripts/run_world.py start preview` (or `full`), then `approve` once the camera paths are ready, and `status` to follow progress.
 5. Open the ComfyUI app link, go to `/splatkit/world/` and click **Walk through it**.
+
+## Running unattended
+
+`scripts/queue.sh` waits for setup, then builds each world with `scripts/autopilot.py`: it approves the camera paths as soon as they are ready (no idle GPU), logs every stage to one file, runs `scripts/export_world.sh` (compress + upload to the Hugging Face Space) and finally stops the Vast instance with its own API key. The viewer is `space/index.html` (Spark + three.js).
 
 ## What I fixed on the way (all in [`scripts/setup.sh`](scripts/setup.sh))
 
@@ -67,7 +78,8 @@ The parts of the street the photographer never captured, such as the view behind
 
 - **The parts nobody photographed are invented.** The church, carriages and trees behind the camera come from the panorama and video models. They are plausible, not historical record.
 - **Floaters:** walk far from where the photographer stood and stretched, smeared splats appear near the edges. One is visible near the end of the demo.
-- **No hosted live link yet.** The world is a 709 MB `.ply` on the rented instance, so the video and GIF are the quick way in.
+- **Big download.** Each live world is ~180 MB; slow connections will wait a while before it appears.
+- **The photochrom's white border is baked in.** In Upper Chitpore Road you can see the print's mount as a floating frame. Cropping the border first would fix it.
 - **One build takes about 1 hour of GPU work** on a 96 GB card, and the camera-path step waits for a human (or `run_world.py approve`) before it continues.
 
 ## Built on (reuse disclosure)
@@ -84,5 +96,7 @@ This project wraps and runs other people's open work. My part is the setup, the 
 | MoGe | Scene depth and geometry | see repo |
 | ComfyUI, ComfyUI_essentials, ComfyUI_UltimateSDUpscale, Krea2-Ostris-Edit | Runtime and nodes | see repos |
 | Samuel Bourne, *Calcutta. Old Court House Street*, 1863–70 | Input photo | CC0 (Cleveland Museum of Art) |
+| Photochrom after Dr. Kurt Boeck, *India. Calcutta. Upper Chitpore Road*, c. 1890–1910 | Second input photo | CC0 (Cleveland Museum of Art, id 360444) |
+| PlayCanvas splat-transform | Compresses the world for the web | MIT |
 
 The scripts in this repo are MIT-licensed (see `LICENSE`).
