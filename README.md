@@ -52,6 +52,21 @@ The parts of the street the photographer never captured, such as the view behind
 4. `python3 scripts/run_world.py start preview` (or `full`), then `approve` once the camera paths are ready, and `status` to follow progress.
 5. Open the ComfyUI app link, go to `/splatkit/world/` and click **Walk through it**.
 
+## Make your own world
+
+The live site only shows the worlds built so far. Each new photo needs about an hour on a big GPU, so you build your own:
+
+1. Rent a Vast.ai GPU with 96 GB VRAM (an RTX PRO 6000 was about $1.60/hr) on the `vastai/comfy` template, with `-e NVIDIA_DRIVER_CAPABILITIES=all` in the docker options.
+2. In its Jupyter terminal:
+   ```bash
+   cd /workspace && git clone https://github.com/safwaankira/timewalk
+   bash timewalk/scripts/setup.sh > setup.log 2>&1 && supervisorctl restart comfyui
+   python3 timewalk/scripts/autopilot.py my_photo.jpg "My street, 1900" "one sentence describing the place" full
+   ```
+3. Wait about an hour (`tail -f autopilot.log`). The camera paths are approved for you, and the instance stops itself when the world is done. Open the ComfyUI link, go to `/splatkit/world/` and walk around.
+
+Want it on the live site? Set `SLUG=my-street` and run `hf auth login` first: `export_world.sh` then uploads it to your own Hugging Face Space. Tips: crop off any white border or mount first, and use a photo with a clear street or room in it.
+
 ## Running unattended
 
 `scripts/queue.sh` waits for setup, then builds each world with `scripts/autopilot.py`: it approves the camera paths as soon as they are ready (no idle GPU), logs every stage to one file, runs `scripts/export_world.sh` (compress + upload to the Hugging Face Space) and finally stops the Vast instance with its own API key. The viewer is `space/index.html` (Spark + three.js).
