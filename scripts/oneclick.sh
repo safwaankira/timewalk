@@ -5,6 +5,7 @@
 #   TITLE      name of the place, e.g. "Park Street, 1950"   (optional)
 #   PROMPT     one sentence describing the place              (optional)
 #   HF_TOKEN   Hugging Face write token -> publishes your own live site (optional)
+#   QUALITY    full (default, ~1 h) or quick (~30 min, smearier when you walk far)
 # Progress: /workspace/autopilot.log. The instance stops itself when done.
 cd /workspace
 log(){ echo "$(date +%H:%M:%S) $*" | tee -a /workspace/autopilot.log; }

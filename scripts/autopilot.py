@@ -63,6 +63,9 @@ def stop_instance():
 def main():
     photo, title, prompt = sys.argv[1:4]
     quality = sys.argv[4] if len(sys.argv) > 4 else "full"
+    quick = quality == "quick"          # quick = preview training + only 2 fly-through cameras (~2x faster)
+    if quick:
+        quality = "preview"
     img = "data:image/jpeg;base64," + base64.b64encode(open(photo, "rb").read()).decode()
     jid = post("/api/jobs", {"mode": "image", "image": img, "filename": os.path.basename(photo),
                              "quality": quality, "title": title, "prompt": prompt})["id"]
@@ -77,7 +80,16 @@ def main():
             log(stage)
             last = stage
         if st == "needs_paths":
-            post(f"/api/jobs/{jid}/approve", {})
+            body = {}
+            if quick:
+                paths = post(f"/api/jobs/{jid}/paths", {}).get("paths") or []
+                kept = 0
+                for p in paths:
+                    p["enabled"] = bool(p.get("enabled", True)) and kept < 2
+                    kept += p["enabled"]
+                body = {"paths": paths}
+                log(f"quick mode: {kept} of {len(paths)} camera paths kept")
+            post(f"/api/jobs/{jid}/approve", body)
             log("camera paths approved automatically")
         elif st == "done":
             run = f"/workspace/ComfyUI/output/splatkit_world/runs/{jid}"
