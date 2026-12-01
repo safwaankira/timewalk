@@ -1,0 +1,532 @@
+From 48e5b76e4ed7acc4eda9e375b4ff43928a588f46 Mon Sep 17 00:00:00 2001
+From: safwaankira <safwaankira@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 01:40:12 +0000
+Subject: [PATCH] Timewalk tools, spend guard, GB->MB gpu_ram filter, keep
+ template image
+
+---
+ README.md                    |  19 ++-
+ src/schemas/instances.ts     |   6 +-
+ src/schemas/offers.ts        |   2 +-
+ src/server.ts                |   5 +
+ src/tools/instances-write.ts |  12 +-
+ src/tools/offers.ts          |   3 +-
+ src/tools/timewalk.ts        | 220 +++++++++++++++++++++++++++++++++++
+ src/utils/spend-guard.ts     |  77 ++++++++++++
+ tests/utils/timewalk.test.ts |  53 +++++++++
+ 9 files changed, 391 insertions(+), 6 deletions(-)
+ create mode 100644 src/tools/timewalk.ts
+ create mode 100644 src/utils/spend-guard.ts
+ create mode 100644 tests/utils/timewalk.test.ts
+
+diff --git a/README.md b/README.md
+index faaab97..a90087f 100644
+--- a/README.md
++++ b/README.md
+@@ -62,7 +62,24 @@ TRANSPORT=http PORT=8783 node dist/index.js
+ }
+ ```
+ 
+-## Tools (16)
++## Timewalk + safety patch (this branch)
++
++Adds two tools and three guards on top of upstream `f6ae011`:
++
++| Tool | Description |
++|------|-------------|
++| `timewalk_build_world` | Photo link + title in, walkable 3D world out. Rents the cheapest single 96 GB GPU under your cap from the public Timewalk template; the instance builds and stops itself. Write-gated. |
++| `timewalk_world_status` | Building, stopped (finished or failed), and cost so far. |
++
++Guards, in code, on every rental (`vastai_instance_create` and `timewalk_build_world`):
++
++- `VASTAI_MAX_DPH` price cap per instance, default $3.00/hr.
++- Multi-GPU offers blocked unless `VASTAI_ALLOW_MULTI_GPU=true`.
++- Balance must cover one hour of the offer.
++
++Fixes: `gpu_ram` / `gpu_total_ram` filters are converted from GB to the API's MB (before, `{gte:96}` matched every GPU), and `image` is no longer sent next to `template_hash_id` (it overrode the template's image).
++
++## Tools (18)
+ 
+ ### Offers (2)
+ 
+diff --git a/src/schemas/instances.ts b/src/schemas/instances.ts
+index e95529f..2877b49 100644
+--- a/src/schemas/instances.ts
++++ b/src/schemas/instances.ts
+@@ -17,8 +17,10 @@ export const CreateInstanceSchema = ConfirmSchema.extend({
+     .describe("Offer ID (ask_contract_id) to accept from search results."),
+   image: z
+     .string()
+-    .default("vastai/base-image:@vastai-automatic-tag")
+-    .describe("Docker image to launch. Default: vastai/base-image."),
++    .optional()
++    .describe(
++      "Docker image to launch. Leave empty when using template_hash_id (the template's image is used). Default without a template: vastai/base-image."
++    ),
+   disk: z.number().optional().describe("Local disk partition size in GB."),
+   label: z.string().optional().describe("Custom instance label."),
+   runtype: z
+diff --git a/src/schemas/offers.ts b/src/schemas/offers.ts
+index f86b249..e22b164 100644
+--- a/src/schemas/offers.ts
++++ b/src/schemas/offers.ts
+@@ -24,7 +24,7 @@ export const SearchOffersSchema = z.object({
+     "Number of GPUs filter. Number for exact match, or operator: {gte:2}, {in:[1,2,4]}."
+   ),
+   gpu_ram: FilterOp.optional().describe(
+-    "Per-GPU VRAM in GB. Example: {gte:24} for 24GB+ cards."
++    "Per-GPU VRAM in GB (converted to the API's MB for you). Example: {gte:24} for 24GB+ cards."
+   ),
+   gpu_total_ram: FilterOp.optional().describe(
+     "Total GPU VRAM across all GPUs in GB."
+diff --git a/src/server.ts b/src/server.ts
+index b030a34..25ca35c 100644
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -5,6 +5,7 @@ import { registerInstanceWriteTools } from "./tools/instances-write.js";
+ import { registerInstanceExtrasTools } from "./tools/instances-extras.js";
+ import { registerSshKeyTools } from "./tools/ssh-keys.js";
+ import { registerAccountTools } from "./tools/account.js";
++import { registerTimewalkTools } from "./tools/timewalk.js";
+ 
+ /**
+  * Creates and configures the MCP server with all Vast.ai tools registered.
+@@ -17,6 +18,7 @@ import { registerAccountTools } from "./tools/account.js";
+  *   Extras (3):     vastai_instance_logs, vastai_instance_label, vastai_instance_change_bid
+  *   SSH Keys (2):   vastai_ssh_key_list, vastai_ssh_key_create
+  *   Account (2):    vastai_account_info, vastai_billing_invoices
++ *   Timewalk (2):   timewalk_build_world, timewalk_world_status
+  */
+ export function createServer(): McpServer {
+   const server = new McpServer({
+@@ -42,5 +44,8 @@ export function createServer(): McpServer {
+   // Account + billing
+   registerAccountTools(server);
+ 
++  // Timewalk — photo to walkable 3D world (github.com/safwaankira/timewalk)
++  registerTimewalkTools(server);
++
+   return server;
+ }
+diff --git a/src/tools/instances-write.ts b/src/tools/instances-write.ts
+index 24087d0..c1976b3 100644
+--- a/src/tools/instances-write.ts
++++ b/src/tools/instances-write.ts
+@@ -19,6 +19,7 @@ import {
+ import { vastaiFetch } from "../services/vastai.js";
+ import { requireWrite } from "../utils/write-gate.js";
+ import { handleApiError } from "../utils/errors.js";
++import { guardOffer } from "../utils/spend-guard.js";
+ 
+ export function registerInstanceWriteTools(server: McpServer): void {
+   // ─── Create instance (accept offer) ───────────────────────────
+@@ -50,7 +51,16 @@ export function registerInstanceWriteTools(server: McpServer): void {
+           template_hash_id,
+         } = params;
+ 
+-        const body: Record<string, unknown> = { image, runtype, target_state };
++        const guard = await guardOffer(offer_id);
++        if (guard.blocked) {
++          return { content: [{ type: "text" as const, text: `Blocked: ${guard.blocked}` }], isError: true };
++        }
++
++        // Sending an image next to template_hash_id overrides the template's image,
++        // so only send one when there is no template.
++        const body: Record<string, unknown> = { runtype, target_state };
++        if (image) body.image = image;
++        else if (!template_hash_id) body.image = "vastai/base-image:@vastai-automatic-tag";
+         if (disk != null) body.disk = disk;
+         if (label) body.label = label;
+         if (price != null) body.price = price;
+diff --git a/src/tools/offers.ts b/src/tools/offers.ts
+index 5b95a1c..f5a3767 100644
+--- a/src/tools/offers.ts
++++ b/src/tools/offers.ts
+@@ -11,6 +11,7 @@ import { formatOffers, formatTemplates } from "../formatters/offer.js";
+ import { vastaiFetch } from "../services/vastai.js";
+ import { handleApiError } from "../utils/errors.js";
+ import { truncateIfNeeded } from "../utils/pagination.js";
++import { gbToMbFilter } from "../utils/spend-guard.js";
+ 
+ export function registerOfferTools(server: McpServer): void {
+   // ─── Search GPU offers ─────────────────────────────────────────
+@@ -34,7 +35,7 @@ export function registerOfferTools(server: McpServer): void {
+         // Add filters directly — they use {op: value} format natively
+         for (const [key, value] of Object.entries(filters)) {
+           if (value !== undefined) {
+-            body[key] = value;
++            body[key] = key === "gpu_ram" || key === "gpu_total_ram" ? gbToMbFilter(value) : value;
+           }
+         }
+ 
+diff --git a/src/tools/timewalk.ts b/src/tools/timewalk.ts
+new file mode 100644
+index 0000000..99ebf6c
+--- /dev/null
++++ b/src/tools/timewalk.ts
+@@ -0,0 +1,220 @@
++/**
++ * Timewalk tools: turn one photo into a walkable 3D world on a Vast GPU.
++ * https://github.com/safwaankira/timewalk
++ *
++ * timewalk_build_world  — find the cheapest fitting GPU, rent it from the public
++ *                         Timewalk template with your photo (write-gated, spend-guarded)
++ * timewalk_world_status — is the build running, finished or failed, and what it cost
++ *
++ * The template's on-start script does the work: setup, build, optional upload to
++ * your own Hugging Face Space, then the instance stops itself.
++ */
++
++import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
++import { z } from "zod";
++import { vastaiFetch } from "../services/vastai.js";
++import { requireWrite } from "../utils/write-gate.js";
++import { handleApiError } from "../utils/errors.js";
++import { guardOffer, maxDph } from "../utils/spend-guard.js";
++
++export const TIMEWALK_TEMPLATES = {
++  full: "b7bce693f453d1c8c53406407267fd34", // ~1 h build + ~10 min setup
++  quick: "31a11b01d28b0e7de05d948075ee4e7d", // ~40 min build, 2 of 5 camera paths
++} as const;
++
++const DISK_GB = 150;
++const EST_HOURS = { full: 1.25, quick: 0.85 } as const;
++
++/** Split a Docker-flag env string ("-p 1111:1111 -e A=\"b c\"") into Vast's env object. */
++export function parseDockerEnv(s: string): Record<string, string> {
++  // Shell-style split: whitespace separates, quotes group (TITLE="My world").
++  const tokens: string[] = [];
++  let cur = "";
++  let quote: string | null = null;
++  let inToken = false;
++  for (const ch of s) {
++    if (quote) {
++      if (ch === quote) quote = null;
++      else cur += ch;
++    } else if (ch === '"' || ch === "'") {
++      quote = ch;
++      inToken = true;
++    } else if (/\s/.test(ch)) {
++      if (inToken) tokens.push(cur);
++      cur = "";
++      inToken = false;
++    } else {
++      cur += ch;
++      inToken = true;
++    }
++  }
++  if (inToken) tokens.push(cur);
++
++  const out: Record<string, string> = {};
++  for (let i = 0; i < tokens.length; i++) {
++    const t = tokens[i];
++    const next = tokens[i + 1];
++    if (t === "-p" && next) {
++      out[`-p ${next}`] = "1";
++      i++;
++    } else if (t === "-e" && next) {
++      const eq = next.indexOf("=");
++      if (eq > 0) out[next.slice(0, eq)] = next.slice(eq + 1);
++      i++;
++    }
++  }
++  return out;
++}
++
++export function slugify(title: string): string {
++  return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "world";
++}
++
++const BuildSchema = z.object({
++  confirm: z.literal(true).describe("Safety gate: must be true. This rents a GPU and starts billing."),
++  photo_url: z.string().url().describe("Direct link to the photo (jpg/png). Old street photos work best."),
++  title: z.string().min(1).max(60).describe('World name, e.g. "Old Court House Street, 1865".'),
++  quality: z
++    .enum(["full", "quick"])
++    .default("full")
++    .describe('"full": ~1 h, all 5 camera paths. "quick": ~40 min, 2 paths, preview training.'),
++  max_dph: z
++    .number()
++    .positive()
++    .optional()
++    .describe("Price ceiling in $/hr for this build. Can only lower VASTAI_MAX_DPH, never raise it."),
++  hf_token: z
++    .string()
++    .optional()
++    .describe(
++      "Optional Hugging Face write token. With it, the world is uploaded to <you>/timewalk as a live site. It is stored in the instance's env on Vast."
++    ),
++});
++
++const StatusSchema = z.object({
++  id: z.number().int().describe("Instance (contract) ID from timewalk_build_world."),
++});
++
++export function registerTimewalkTools(server: McpServer): void {
++  server.tool(
++    "timewalk_build_world",
++    "Turn one photo into a walkable 3D world (Timewalk) on the cheapest single 96 GB GPU under your price cap. Rents the GPU from the public Timewalk template; the instance builds the world and stops itself. Write-gated and spend-guarded.",
++    BuildSchema.shape,
++    async (p) => {
++      const blocked = requireWrite(p.confirm, "timewalk_build_world");
++      if (blocked) return { content: [{ type: "text" as const, text: blocked }], isError: true };
++
++      try {
++        const cap = Math.min(maxDph(), p.max_dph ?? Infinity);
++
++        // 1. Cheapest fitting offer: one 96 GB card, reliable, enough disk.
++        const search = await vastaiFetch("/v0/bundles/", {
++          method: "POST",
++          body: JSON.stringify({
++            limit: 5,
++            type: "ondemand",
++            allocated_storage: DISK_GB,
++            gpu_ram: { gte: 90000 }, // MB
++            num_gpus: { eq: 1 },
++            reliability: { gte: 0.98 },
++            disk_space: { gte: DISK_GB },
++            dph_total: { lte: cap },
++            verified: { eq: true },
++            rentable: { eq: true },
++            rented: { eq: false },
++            order: [["dph_total", "asc"]],
++          }),
++        });
++        const offers = ((await search.json()) as { offers?: Record<string, unknown>[] }).offers || [];
++        if (offers.length === 0) {
++          return {
++            content: [{ type: "text" as const, text: `No single 96 GB GPU is free under $${cap.toFixed(2)}/hr right now. Try later or raise VASTAI_MAX_DPH.` }],
++            isError: true,
++          };
++        }
++        const offerId = Number(offers[0].id);
++
++        // 2. Re-check the live price, GPU count and balance in code.
++        const guard = await guardOffer(offerId);
++        if (guard.blocked) return { content: [{ type: "text" as const, text: `Blocked: ${guard.blocked}` }], isError: true };
++
++        // 3. Start from the template's env (ports, buttons) and add the photo.
++        const hash = TIMEWALK_TEMPLATES[p.quality];
++        const tq = encodeURIComponent(JSON.stringify({ hash_id: { eq: hash } }));
++        const tres = await vastaiFetch(`/v0/template/?select_filters=${tq}&select_cols=${encodeURIComponent('["*"]')}`);
++        const tpl = (((await tres.json()) as { templates?: Record<string, unknown>[] }).templates || [])[0];
++        if (!tpl) {
++          return { content: [{ type: "text" as const, text: `Timewalk template ${hash} not found.` }], isError: true };
++        }
++        const env = parseDockerEnv(String(tpl.env || ""));
++        env.PHOTO_URL = p.photo_url;
++        env.TITLE = p.title;
++        if (p.quality === "quick") env.QUALITY = "quick";
++        if (p.hf_token) env.HF_TOKEN = p.hf_token;
++        else delete env.HF_TOKEN;
++
++        // 4. Rent. No image field: the template's image is used.
++        const res = await vastaiFetch(`/v0/asks/${offerId}/`, {
++          method: "PUT",
++          body: JSON.stringify({
++            template_hash_id: hash,
++            disk: DISK_GB,
++            env,
++            label: `timewalk:${slugify(p.title)}`,
++          }),
++        });
++        const data = (await res.json()) as { success?: boolean; new_contract?: number };
++        if (!data.new_contract) {
++          return { content: [{ type: "text" as const, text: `Rent failed: ${JSON.stringify(data)}` }], isError: true };
++        }
++
++        const dph = guard.offer!.dph_total;
++        const est = dph * EST_HOURS[p.quality];
++        const lines = [
++          `Building "${p.title}" on instance ${data.new_contract} (${guard.offer!.gpu_name ?? "GPU"}, $${dph.toFixed(3)}/hr).`,
++          `Expected: about ${p.quality === "full" ? "70" : "50"} minutes, roughly $${est.toFixed(2)}. The instance stops itself when done.`,
++          p.hf_token
++            ? `When it stops, your world is live at https://<your-hf-username>-timewalk.static.hf.space`
++            : `No Hugging Face token: the world stays in the instance's SplatKit app, and the instance stops 30 minutes after the build so you can look at it.`,
++          `Check progress with timewalk_world_status id=${data.new_contract}.`,
++        ];
++        return { content: [{ type: "text" as const, text: lines.join("\n") }] };
++      } catch (error) {
++        return { content: [{ type: "text" as const, text: handleApiError(error) }], isError: true };
++      }
++    }
++  );
++
++  server.tool(
++    "timewalk_world_status",
++    "Check a Timewalk build: still building, stopped (finished or failed), and what it has cost so far.",
++    StatusSchema.shape,
++    async ({ id }) => {
++      try {
++        const res = await vastaiFetch(`/v0/instances/${id}/`);
++        const data = (await res.json()) as { instances?: Record<string, unknown> | Record<string, unknown>[] };
++        const raw = (Array.isArray(data.instances) ? data.instances[0] : data.instances) || (data as Record<string, unknown>);
++        const status = String(raw.actual_status ?? "unknown");
++        const dph = Number(raw.dph_total) || 0;
++        const start = Number(raw.start_date) || 0;
++        const hours = start ? (Date.now() / 1000 - start) / 3600 : 0;
++        const state =
++          status === "running"
++            ? "Building (or showing the finished world before auto-stop)."
++            : status === "exited" || status === "stopped" || status === "offline"
++              ? "Stopped: the build finished or failed. Open the instance's Jupyter and read /workspace/autopilot.log, or check your Hugging Face Space. Destroy the instance when done to stop storage charges."
++              : `Status: ${status}.`;
++        const text = [
++          `Instance ${id} (${raw.label ?? "no label"}): ${status}`,
++          state,
++          dph ? `Running cost so far: about $${(dph * hours).toFixed(2)} ($${dph.toFixed(3)}/hr over ${hours.toFixed(1)} h, upper bound).` : "",
++        ]
++          .filter(Boolean)
++          .join("\n");
++        return { content: [{ type: "text" as const, text }] };
++      } catch (error) {
++        return { content: [{ type: "text" as const, text: handleApiError(error) }], isError: true };
++      }
++    }
++  );
++}
+diff --git a/src/utils/spend-guard.ts b/src/utils/spend-guard.ts
+new file mode 100644
+index 0000000..ef2893a
+--- /dev/null
++++ b/src/utils/spend-guard.ts
+@@ -0,0 +1,77 @@
++/**
++ * Spend guard for anything that rents a GPU.
++ *
++ * Lives in code, not in the prompt: an agent can't talk its way past it.
++ *   - VASTAI_MAX_DPH: hard cap in $/hr per instance (default 3.00).
++ *   - The account must hold at least one hour of the offer's price.
++ *   - Only single-GPU offers unless VASTAI_ALLOW_MULTI_GPU=true
++ *     (the offer list re-sorts constantly; a 2x box is easy to rent by mistake).
++ */
++
++import { vastaiFetch } from "../services/vastai.js";
++
++export const DEFAULT_MAX_DPH = 3.0;
++
++export function maxDph(): number {
++  const raw = Number(process.env.VASTAI_MAX_DPH);
++  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_MAX_DPH;
++}
++
++export interface OfferFacts {
++  id: number;
++  dph_total: number;
++  num_gpus: number;
++  gpu_name?: string;
++}
++
++/** Pure check, unit-testable. Returns a reason string if blocked, else null. */
++export function checkSpend(offer: OfferFacts, credit: number, cap = maxDph()): string | null {
++  if (!(offer.dph_total > 0)) return `Offer ${offer.id}: price unknown, refusing to rent.`;
++  if (offer.dph_total > cap) {
++    return `Offer ${offer.id} costs $${offer.dph_total.toFixed(3)}/hr, above the cap of $${cap.toFixed(2)}/hr (VASTAI_MAX_DPH).`;
++  }
++  if (offer.num_gpus > 1 && process.env.VASTAI_ALLOW_MULTI_GPU !== "true") {
++    return `Offer ${offer.id} has ${offer.num_gpus} GPUs. Multi-GPU rentals are blocked unless VASTAI_ALLOW_MULTI_GPU=true.`;
++  }
++  if (credit < offer.dph_total) {
++    return `Balance $${credit.toFixed(2)} is below one hour of this offer ($${offer.dph_total.toFixed(3)}). Add credit first.`;
++  }
++  return null;
++}
++
++/** Look up the live offer and account balance, then run checkSpend. */
++export async function guardOffer(offerId: number): Promise<{ blocked: string | null; offer?: OfferFacts }> {
++  const res = await vastaiFetch("/v0/bundles/", {
++    method: "POST",
++    body: JSON.stringify({ id: { eq: offerId }, limit: 1, type: "ondemand" }),
++  });
++  const data = (await res.json()) as { offers?: Record<string, unknown>[] };
++  const raw = (data.offers || [])[0];
++  if (!raw) return { blocked: `Offer ${offerId} is gone or not rentable. Search again.` };
++  const offer: OfferFacts = {
++    id: offerId,
++    dph_total: Number(raw.dph_total),
++    num_gpus: Number(raw.num_gpus) || 1,
++    gpu_name: raw.gpu_name as string | undefined,
++  };
++  const me = (await (await vastaiFetch("/v0/users/current/")).json()) as { credit?: number };
++  return { blocked: checkSpend(offer, Number(me.credit) || 0), offer };
++}
++
++/**
++ * The bundles API takes GPU memory in MB, but people (and this server's docs)
++ * think in GB. Convert any value below 1000 as GB -> MB, so {gte:96} means 96 GB
++ * instead of 96 MB (which matches every GPU).
++ */
++export function gbToMbFilter(value: unknown): unknown {
++  const conv = (n: unknown) => (typeof n === "number" && n > 0 && n < 1000 ? n * 1000 : n);
++  if (typeof value === "number") return conv(value);
++  if (value && typeof value === "object" && !Array.isArray(value)) {
++    const out: Record<string, unknown> = {};
++    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
++      out[k] = Array.isArray(v) ? v.map(conv) : conv(v);
++    }
++    return out;
++  }
++  return value;
++}
+diff --git a/tests/utils/timewalk.test.ts b/tests/utils/timewalk.test.ts
+new file mode 100644
+index 0000000..10e772c
+--- /dev/null
++++ b/tests/utils/timewalk.test.ts
+@@ -0,0 +1,53 @@
++import { describe, it, expect, afterEach } from "vitest";
++import { parseDockerEnv, slugify } from "../../src/tools/timewalk.js";
++import { checkSpend, gbToMbFilter } from "../../src/utils/spend-guard.js";
++
++describe("parseDockerEnv", () => {
++  it("keeps ports and quoted values", () => {
++    const env = parseDockerEnv('-p 1111:1111 -p 8080:8080 -e PHOTO_URL=paste-a-link -e TITLE="My Timewalk world" -e QUALITY=quick');
++    expect(env).toEqual({
++      "-p 1111:1111": "1",
++      "-p 8080:8080": "1",
++      PHOTO_URL: "paste-a-link",
++      TITLE: "My Timewalk world",
++      QUALITY: "quick",
++    });
++  });
++  it("handles empty input", () => {
++    expect(parseDockerEnv("")).toEqual({});
++  });
++});
++
++describe("slugify", () => {
++  it("makes a short slug", () => {
++    expect(slugify("Old Court House Street, 1865")).toBe("old-court-house-street-1865");
++  });
++});
++
++describe("checkSpend", () => {
++  afterEach(() => delete process.env.VASTAI_ALLOW_MULTI_GPU);
++  const ok = { id: 1, dph_total: 1.27, num_gpus: 1 };
++  it("allows a normal single-GPU offer", () => {
++    expect(checkSpend(ok, 10, 3)).toBeNull();
++  });
++  it("blocks above the cap", () => {
++    expect(checkSpend({ ...ok, dph_total: 3.34 }, 10, 3)).toMatch(/above the cap/);
++  });
++  it("blocks multi-GPU by default", () => {
++    expect(checkSpend({ ...ok, num_gpus: 2 }, 10, 3)).toMatch(/Multi-GPU/);
++  });
++  it("blocks when the balance can't cover an hour", () => {
++    expect(checkSpend(ok, -3.82, 3)).toMatch(/Balance/);
++  });
++});
++
++describe("gbToMbFilter", () => {
++  it("converts GB to MB", () => {
++    expect(gbToMbFilter({ gte: 96 })).toEqual({ gte: 96000 });
++    expect(gbToMbFilter(24)).toBe(24000);
++    expect(gbToMbFilter({ in: [24, 48] })).toEqual({ in: [24000, 48000] });
++  });
++  it("leaves values already in MB alone", () => {
++    expect(gbToMbFilter({ gte: 90000 })).toEqual({ gte: 90000 });
++  });
++});
+-- 
+2.43.0
+
